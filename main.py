@@ -68,6 +68,10 @@ def login():
             return jsonify(access_token=token), 200
     return jsonify(msg="Invalid credentials"), 401
 
+@app.get('/tests')
+def test():
+    return 'Test OK', 200
+
 @app.get('/profile')
 @jwt_required()
 def profile():
@@ -859,9 +863,6 @@ def normaliser_tout_les_titres():
                 ClientAPI.table("StatMusic3").update({"id_clip": "Not found"}).eq("id_yt", music["id_yt"]).execute()
 
 # Lancer l'application
-if __name__ == "__main__":
-    #search1Music("nessa muse")
-    app.run(host="0.0.0.0", port=5001)
-    #normaliser_tout_les_titres()
-    
+if __name__ == '__main__':
+    app.run(host="0.0.0.0", port=5000, debug=True)
 
