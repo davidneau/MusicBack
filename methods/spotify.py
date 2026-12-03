@@ -1,8 +1,11 @@
 import requests
 import os
+from dotenv import load_dotenv
 
-# 🔑 Remplace par ta clé CometAPI
-API_KEY = "sk-c7aUGkkujKxdX0TrbxeU5Ls5S9Xj5z1XjV8skaHQpgwU9fxD"
+load_dotenv()
+
+# 🔑 Clé CometAPI (définie dans .env)
+API_KEY = os.environ["COMETAPI_KEY"]
 
 # Fonction de recommandation
 def get_music_recommendations(artist: str, title: str):

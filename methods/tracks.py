@@ -1,10 +1,13 @@
 import requests
 import re
-import re
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 """ API utilisé = lastFM """
 
-API_KEY = '96c12ef32c83c6763cbfe10cc098219c'
+API_KEY = os.environ['LASTFM_API_KEY']
 USER_AGENT = 'Dataquest'
 
 def getTrackSearch(searchStr):
@@ -44,9 +47,9 @@ def getTrackSearch(searchStr):
     print("title :", title)
     return artist, title
     
-def listenMusica(id_yt, click, title, artist, user, app, ClientAPI):
+def listenMusica(id_yt, click, title, artist, user, supabase_db):
     response = (
-        ClientAPI.table("UserMusic")
+        supabase_db.table("UserMusic")
         .select("*")
         .eq("id_yt", id_yt)
         .eq("User", user)
@@ -55,24 +58,24 @@ def listenMusica(id_yt, click, title, artist, user, app, ClientAPI):
     if len(response.data)== 0:
         print("Adding to db")
         response = (
-            ClientAPI.table("UserMusic")
+            supabase_db.table("UserMusic")
             .insert({"id_yt": id_yt, "User" : user, "noClicked": 0, "noViews": 1, "Title": title, "Artist": artist})
             .execute()
         )
     else:
         print("increment noViews")
-        updateIncrement("UserMusic", "noViews", id_yt, user, ClientAPI)
-    
+        updateIncrement("noViews", id_yt, user, supabase_db, title, artist)
+
     if click:
         print("increment noClicked")
-        updateIncrement("UserMusic", "noClicked", id_yt, user, ClientAPI)
+        updateIncrement("noClicked", id_yt, user, supabase_db, title, artist)
     return 'OK'
 
-def loadHistoriqueRoute(user, ClientAPI):
+def loadHistoriqueRoute(user, supabase_db):
     print(user)
     response = (
-        ClientAPI.table("UserMusic")
-        .select("*, StatMusic3(id_yt, id_clip, Image, Album)")
+        supabase_db.table("UserMusic")
+        .select("*, StatMusic(id_yt, id_clip, Image, Album)")
         .eq("User", user)
         .order("created_at", desc=True)
         .execute()
@@ -80,35 +83,29 @@ def loadHistoriqueRoute(user, ClientAPI):
     [print(i) for i in response.data[:20]]
     return response.data
 
-def loadReplayRoute(user, ClientAPI):
+def updateIncrement(col, id_yt, user, supabase_db, Title, Artist):
     response = (
-        ClientAPI.table("UserMusic")
-        .select("*")
-        .eq("User", user)
-        .order("noViews")
-        .execute()
-    )
-    return response.data
-
-def updateIncrement(table, col, id_yt, user, ClientAPI):
-    response = (
-        ClientAPI.table("UserMusic")
+        supabase_db.table("UserMusic")
         .select({col})
         .eq("User", user)
         .eq("id_yt", id_yt)
         .execute()
     )        
-    print(response.data)
-    value = response.data[0][col]
-    print(id_yt)
-    print(user)
-    response2 = (
-        ClientAPI.table("UserMusic")
-        .update({col: value + 1})
-        .eq("id_yt", id_yt)
-        .eq("User", user)
-        .execute()
-    )
+    if (len(response.data) != 0):
+        value = response.data[0][col]
+        response2 = (
+            supabase_db.table("UserMusic")
+            .update({col: value + 1})
+            .eq("id_yt", id_yt)
+            .eq("User", user)
+            .execute()
+        )
+    else:
+        response2 = (
+            supabase_db.table("UserMusic")
+            .insert({"noClicked": 1, "noViews": 1, "id_yt": id_yt, "User": user, "Artist": Artist, "Title": Title})
+            .execute()
+        )
 
 
 def normaliser_titre(titre: str) -> str:

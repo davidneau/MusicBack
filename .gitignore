@@ -1,0 +1,4 @@
+# Secrets
+.env
+oauth.json
+.cache

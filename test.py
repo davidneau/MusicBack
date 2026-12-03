@@ -1,3 +1,7 @@
+import os
+from dotenv import load_dotenv
 from googleapiclient.discovery import build
 
-youtube = build("youtube", "v3", developerKey='AIzaSyA8apjRRfjCHmu6M_4q_r3kUbnO_qJ7xfk')
+load_dotenv()
+
+youtube = build("youtube", "v3", developerKey=os.environ['YOUTUBE_API_KEY'])

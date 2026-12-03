@@ -1,30 +1,23 @@
 import requests
 import json
-import random
+import os
+from dotenv import load_dotenv
 from methods.deezer import getTrackSearchDeezer, getRecommendationDeezer
 from urllib.parse import quote
+
+load_dotenv()
 
 def jprint(obj):
     # create a formatted string of the Python JSON object
     text = json.dumps(obj, sort_keys=True, indent=4)
     print(text)
 
-def getSimilarTrack(searchStr):
-    print("getSimilarTrack :", searchStr)
+def getSimilarTrackLastFM(artist, title, album):
     
-    API_KEY = '96c12ef32c83c6763cbfe10cc098219c'
+    API_KEY = os.environ['LASTFM_API_KEY']
     USER_AGENT = 'Dataquest'
 
-    headers = {
-        'user-agent': USER_AGENT
-    }
-
-
-    artist, title, album, id = getTrackSearchDeezer(searchStr)
-
-    print("resultGetSimTrack :", artist)
-    print("resultGetSimTrack :", title)
-    print("resultGetSimTrack :", album)
+    headers = {'user-agent': USER_AGENT}
 
     payloadGS = {
         'api_key': API_KEY,
@@ -37,14 +30,24 @@ def getSimilarTrack(searchStr):
 
     r = requests.get('https://ws.audioscrobbler.com/2.0/', headers=headers, params=payloadGS)
 
-    try:
-        length = len(r.json()["similartracks"]["track"])
-        if length != 0:
-            print("z")
-            return {"chanson": "", "Result": r.json()["similartracks"]["track"]}
-        else:
-            chanson = getRecommendationDeezer(artist)
-            return {"chanson": chanson, "Result": []}
-    except:
+    # En cas d'erreur (morceau inconnu...), Last.fm renvoie {"error": ..., "message": ...}
+    # sans clé "similartracks" : on renvoie alors une liste vide pour basculer sur Deezer
+    return r.json().get("similartracks", {}).get("track", [])
+
+
+def getSimilarTrack(searchStr):
+    print("getSimilarTrack :", searchStr)
+
+    artist, title, album, id = getTrackSearchDeezer(searchStr)
+
+    print("resultGetSimTrack :", artist)
+    print("resultGetSimTrack :", title)
+    print("resultGetSimTrack :", album)
+
+    lastFM = getSimilarTrackLastFM(artist, title, album)
+
+    if len(lastFM) != 0:
+        return {"Result": lastFM, "source": "audioscrobbler"}
+    else:
         chanson = getRecommendationDeezer(artist)
-        return {"chanson": chanson, "Result": []}
+        return {"Result": chanson, "source": "deezer"}
