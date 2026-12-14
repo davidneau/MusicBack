@@ -39,7 +39,9 @@ def getTrackSearchDeezerAll(searchStr):
         title = music["title"]
         artist = music["artist"]["name"]
         album = music["album"]["title"]
-        result.append({"Title": normaliser_titre(title), "Artist": artist, "Album": album})
+        # pochette affichée tant que le titre n'a pas encore d'id YouTube
+        image = music["album"].get("cover_medium")
+        result.append({"Title": normaliser_titre(title), "Artist": artist, "Album": album, "Image": image})
     [print(i) for i in result]
     return result
 
@@ -54,11 +56,13 @@ def getRecommendationDeezer(searchStr):
     artist = data[choice]["id"]
     r = requests.get('https://api.deezer.com/artist/' + str(artist) + "/top")
     dataChanson = r.json()["data"]
-    choice = random.randint(0, len(dataChanson) - 1)
-    print("choice", choice)
-    print("len data", len(data))
-    chanson = dataChanson[choice]
-    print("deezer", chanson)
-    chanson["Title"] = chanson["title"]
-    chanson["Artist"] = chanson["artist"]["name"]
-    return chanson
+
+    result = []
+
+    for chanson in dataChanson:
+        chans = {}
+        chans = chanson
+        chans["Title"] = chanson["title"]
+        chans["Artist"] = chanson["artist"]["name"]
+        result.append(chans)
+    return dataChanson

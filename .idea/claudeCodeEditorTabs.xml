@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ClaudeCodeEditorTabs">
-    <option name="activeSessionId" value="263d81f8-53ba-4ec2-bc70-87b016c42900" />
+    <option name="activeSessionId" value="011c87b6-48d6-4668-84d3-19640e14a08c" />
     <option name="openSessionIds">
       <list>
         <option value="263d81f8-53ba-4ec2-bc70-87b016c42900" />
+        <option value="011c87b6-48d6-4668-84d3-19640e14a08c" />
       </list>
     </option>
     <option name="sessionPaths">
       <map>
+        <entry key="011c87b6-48d6-4668-84d3-19640e14a08c" value="/sessions/af13ea42-6507-4a78-815e-029accab9507" />
         <entry key="263d81f8-53ba-4ec2-bc70-87b016c42900" value="/sessions/23fa87ea-5262-4497-b989-00ef52a33cd3" />
       </map>
     </option>
     <option name="sessionTitles">
       <map>
+        <entry key="011c87b6-48d6-4668-84d3-19640e14a08c" value="Id_youtube None avec YTMusic search" />
         <entry key="263d81f8-53ba-4ec2-bc70-87b016c42900" value="Secrets dans fichier .env avec dotenv" />
       </map>
     </option>
