@@ -1,6 +1,5 @@
 import requests
 import re
-import random
 import logging
 from methods.tracks import normaliser_titre
 
@@ -44,25 +43,3 @@ def getTrackSearchDeezerAll(searchStr):
         result.append({"Title": normaliser_titre(title), "Artist": artist, "Album": album, "Image": image})
     [print(i) for i in result]
     return result
-
-def getRecommendationDeezer(searchStr):
-    _,_,_,artist_id = getTrackSearchDeezer(searchStr)
-    
-    r = requests.get('https://api.deezer.com/artist/' + str(artist_id) + '/related')
-    data = r.json()["data"]
-    choice = random.randint(0, 5)
-    print("choice", choice)
-    print("len data", "5")
-    artist = data[choice]["id"]
-    r = requests.get('https://api.deezer.com/artist/' + str(artist) + "/top")
-    dataChanson = r.json()["data"]
-
-    result = []
-
-    for chanson in dataChanson:
-        chans = {}
-        chans = chanson
-        chans["Title"] = chanson["title"]
-        chans["Artist"] = chanson["artist"]["name"]
-        result.append(chans)
-    return dataChanson

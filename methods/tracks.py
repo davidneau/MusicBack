@@ -47,65 +47,26 @@ def getTrackSearch(searchStr):
     print("title :", title)
     return artist, title
     
-def listenMusica(id_yt, click, title, artist, user, supabase_db):
-    response = (
-        supabase_db.table("UserMusic")
-        .select("*")
-        .eq("id_yt", id_yt)
-        .eq("User", user)
-        .execute()
-    )
-    if len(response.data)== 0:
-        print("Adding to db")
-        response = (
-            supabase_db.table("UserMusic")
-            .insert({"id_yt": id_yt, "User" : user, "noClicked": 0, "noViews": 1, "Title": title, "Artist": artist})
-            .execute()
-        )
-    else:
-        print("increment noViews")
-        updateIncrement("noViews", id_yt, user, supabase_db, title, artist)
+HISTORIQUE_MAX_ECOUTES = 1000  # écoutes lues pour construire l'historique affiché
 
-    if click:
-        print("increment noClicked")
-        updateIncrement("noClicked", id_yt, user, supabase_db, title, artist)
-    return 'OK'
 
 def loadHistoriqueRoute(user, supabase_db):
-    print(user)
+    """Historique affiché : chaque chanson une seule fois, de la plus récemment écoutée
+    à la plus ancienne. UserMusic contient une ligne par écoute (sql/005_ecoutes.sql)."""
     response = (
         supabase_db.table("UserMusic")
         .select("*, StatMusic(id_yt, id_clip, Image, Album)")
         .eq("User", user)
         .order("created_at", desc=True)
+        .limit(HISTORIQUE_MAX_ECOUTES)
         .execute()
     )
-    [print(i) for i in response.data[:20]]
-    return response.data
-
-def updateIncrement(col, id_yt, user, supabase_db, Title, Artist):
-    response = (
-        supabase_db.table("UserMusic")
-        .select({col})
-        .eq("User", user)
-        .eq("id_yt", id_yt)
-        .execute()
-    )        
-    if (len(response.data) != 0):
-        value = response.data[0][col]
-        response2 = (
-            supabase_db.table("UserMusic")
-            .update({col: value + 1})
-            .eq("id_yt", id_yt)
-            .eq("User", user)
-            .execute()
-        )
-    else:
-        response2 = (
-            supabase_db.table("UserMusic")
-            .insert({"noClicked": 1, "noViews": 1, "id_yt": id_yt, "User": user, "Artist": Artist, "Title": Title})
-            .execute()
-        )
+    dejaVues, historique = set(), []
+    for ecoute in response.data:
+        if ecoute["id_yt"] not in dejaVues:
+            dejaVues.add(ecoute["id_yt"])
+            historique.append(ecoute)
+    return historique
 
 
 def normaliser_titre(titre: str) -> str:

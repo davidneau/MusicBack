@@ -1,53 +1,57 @@
+"""Sources des suggestions (titres proches de celui qu'on écoute).
+
+1. YouTube Music : la radio du titre, c'est-à-dire sa file « À suivre ». Gratuite, sans clé,
+   et chaque titre arrive avec son id YouTube : il est jouable tout de suite.
+2. Deezer, en secours : la radio de l'artiste (ses titres et ceux d'artistes proches),
+   sans id YouTube.
+
+Last.fm (audioscrobbler) n'est plus utilisé : depuis le 1er décembre 2026, toute son API
+de lecture, track.getSimilar compris, répond « erreur 33 : Pro Required » sans abonnement Pro.
+"""
 import requests
-import json
-import os
-from dotenv import load_dotenv
-from methods.deezer import getTrackSearchDeezer, getRecommendationDeezer
-from urllib.parse import quote
 
-load_dotenv()
-
-def jprint(obj):
-    # create a formatted string of the Python JSON object
-    text = json.dumps(obj, sort_keys=True, indent=4)
-    print(text)
-
-def getSimilarTrackLastFM(artist, title, album):
-    
-    API_KEY = os.environ['LASTFM_API_KEY']
-    USER_AGENT = 'Dataquest'
-
-    headers = {'user-agent': USER_AGENT}
-
-    payloadGS = {
-        'api_key': API_KEY,
-        'method': 'track.getSimilar',
-        'track': quote(title),
-        'artist': quote(artist),
-        "autocorrect": 1,
-        'format': 'json'
-    }
-
-    r = requests.get('https://ws.audioscrobbler.com/2.0/', headers=headers, params=payloadGS)
-
-    # En cas d'erreur (morceau inconnu...), Last.fm renvoie {"error": ..., "message": ...}
-    # sans clé "similartracks" : on renvoie alors une liste vide pour basculer sur Deezer
-    return r.json().get("similartracks", {}).get("track", [])
+from clients import yt
+from methods.tracks import normaliser_titre
 
 
-def getSimilarTrack(searchStr):
-    print("getSimilarTrack :", searchStr)
+def _pochetteRadio(track):
+    """Pochette de 120 px : assez pour une vignette, légère à charger sur la télé."""
+    thumbnails = track.get("thumbnail") or track.get("thumbnails") or []
+    for thumbnail in thumbnails:
+        if thumbnail.get("width", 0) >= 120:
+            return thumbnail["url"]
+    return thumbnails[-1]["url"] if thumbnails else None
 
-    artist, title, album, id = getTrackSearchDeezer(searchStr)
 
-    print("resultGetSimTrack :", artist)
-    print("resultGetSimTrack :", title)
-    print("resultGetSimTrack :", album)
+def radioYTMusic(id_yt, limite=50):
+    """Titres de la radio YouTube Music lancée depuis la vidéo id_yt, dans l'ordre de la radio.
+    Le premier est en général le titre de départ lui-même."""
+    radio = yt.get_watch_playlist(videoId=id_yt, limit=limite)
+    titres = []
+    for track in radio.get("tracks") or []:
+        artistes = [artiste["name"] for artiste in track.get("artists") or [] if artiste.get("name")]
+        if not track.get("videoId") or not track.get("title") or not artistes:
+            continue
+        titres.append({
+            "id_yt": track["videoId"],
+            "Title": normaliser_titre(track["title"]),
+            "Artist": artistes[0],  # artiste principal, comme Deezer et la base
+            "Album": (track.get("album") or {}).get("name") or "NA",
+            "Image": _pochetteRadio(track),
+        })
+    return titres
 
-    lastFM = getSimilarTrackLastFM(artist, title, album)
 
-    if len(lastFM) != 0:
-        return {"Result": lastFM, "source": "audioscrobbler"}
-    else:
-        chanson = getRecommendationDeezer(artist)
-        return {"Result": chanson, "source": "deezer"}
+def radioDeezer(artiste, limite=25):
+    """Radio Deezer de l'artiste : ses titres et ceux d'artistes proches, sans id YouTube."""
+    r = requests.get("https://api.deezer.com/search/artist", params={"q": artiste, "limit": 1}, timeout=10)
+    artistes = r.json().get("data") or []
+    if not artistes:
+        return []
+    r = requests.get(f"https://api.deezer.com/artist/{artistes[0]['id']}/radio",
+                     params={"limit": limite}, timeout=10)
+    return [{"Title": normaliser_titre(track["title_short"]),
+             "Artist": track["artist"]["name"],
+             "Album": (track.get("album") or {}).get("title") or "NA",
+             "Image": (track.get("album") or {}).get("cover_medium")}
+            for track in r.json().get("data") or []]

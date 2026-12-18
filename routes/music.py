@@ -1,89 +1,116 @@
-from fetchData import getSimilarTrack
+from fetchData import radioYTMusic, radioDeezer
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import requests
-from methods.tracks import listenMusica, loadHistoriqueRoute, normaliser_titre, updateIncrement
+from methods.tracks import loadHistoriqueRoute, normaliser_titre
 from methods.deezer import getTrackSearchDeezer, getTrackSearchDeezerAll
-from flask import request, Blueprint
+from flask import request, Blueprint, jsonify
 from methods.auth_utils import login_required, get_current_pseudo
 from clients import supabase_db, youtube, yt
 import time
 import logging
 import re
 import urllib
-import random
 
 music_bp = Blueprint("music", __name__)
-
-SuggestionMusics = []
 
 # Pendant une recherche, YT Music est interrogé en parallèle de Deezer
 _executeur = ThreadPoolExecutor(max_workers=4)
 DELAI_MAX_YT_MUSIC = 5  # secondes : au-delà, la recherche répond sans attendre YT Music
 
+NB_SUGGESTIONS = 25      # titres renvoyés, préchargés dans la file du lecteur
+MIN_SUGGESTIONS_YT = 5   # en dessous, la radio Deezer complète
+
+
 @music_bp.route('/getSimilarTrack/<string:search>/<string:id_yt>/<string:date>/<string:Title>/<string:Artist>')
 @login_required
 def getSimilarTrackRoute(search, id_yt, date, Title, Artist):
-    global SuggestionMusics
-    logging.info("get Similar Tracks Route")
+    """Suggestions pour le titre en cours (id_yt) : la radio YouTube Music, complétée si besoin
+    par la radio Deezer de l'artiste. Réponse : {"Result": [lignes StatMusic], "source": ...}.
+    (search et date ne servent plus : gardés pour que l'adresse appelée par le front ne change pas.)"""
+    dejaVus = {_cle(Title, Artist)}  # pas le titre en cours dans ses propres suggestions
 
     try:
-        similarTrack = getSimilarTrack(search)
-        logging.info(similarTrack)
+        radio = _executeur.submit(radioYTMusic, id_yt).result(timeout=DELAI_MAX_YT_MUSIC)
+    except Exception as ex:
+        logging.info(f"Radio YT Music indisponible pour {id_yt} : {ex!r}")
+        radio = []
+    suggestions = _sansDoublons([t for t in radio if t["id_yt"] != id_yt], dejaVus)[:NB_SUGGESTIONS]
+    suggestions = enregistrerSuggestions(suggestions)
+    sources = ["ytmusic"] if suggestions else []
 
-        #updateIncrement("noViews", id_yt, get_current_pseudo(), supabase_db, Title, Artist)
+    if len(suggestions) < MIN_SUGGESTIONS_YT:
+        try:
+            deezer = _sansDoublons(radioDeezer(Artist), dejaVus)
+            complement = suggestionsDeezerEnBase(deezer)[:NB_SUGGESTIONS - len(suggestions)]
+            suggestions += complement
+            if complement:
+                sources.append("deezer")
+        except Exception as ex:
+            logging.info(f"Radio Deezer indisponible pour « {Artist} » : {ex!r}")
 
-        if len(similarTrack["Result"]) == 0:
-            return similarTrack
+    logging.info(f"suggestions pour « {Title} - {Artist} » : {len(suggestions)} ({'+'.join(sources) or 'aucune'})")
+    return {"Result": suggestions, "source": "+".join(sources) or None}
 
-        SuggestionMusics = similarTrack["Result"]
-        if isinstance(SuggestionMusics, dict):
-            SuggestionMusics = [SuggestionMusics]
-        if similarTrack["source"] == "audioscrobbler":
-            for i in SuggestionMusics:
-                print(i)
-                i["Title"] = i["name"]
-                i["Artist"] = i["artist"]["name"]
 
-        if similarTrack == "None":
-            if SuggestionMusics == []:
-                response = (
-                    supabase_db.table("UserMusic")
-                    .select("*")
-                    .eq("User", get_current_pseudo())
-                    .execute()
-                )
-                choice = random.randint(0, len(response.data))
-                return {"music": response.data[choice], "Result": response.data}
-            else:
-                choice = random.randint(0, len(SuggestionMusics))
-                return {"music": SuggestionMusics[choice], "Result": SuggestionMusics}
+def _sansDoublons(tracks, dejaVus):
+    """Retire les titres déjà vus (même titre et même artiste) ; complète dejaVus au passage."""
+    uniques = []
+    for track in tracks:
+        cle = _cle(track["Title"], track["Artist"])
+        if cle not in dejaVus:
+            dejaVus.add(cle)
+            uniques.append(track)
+    return uniques
 
-        titleMusics = [normaliser_titre(i["Title"].lower()) for i in SuggestionMusics]
-        artistsMusics = [i["Artist"].lower() for i in SuggestionMusics]
 
-        logging.info([artist.lower() + "|" + title.lower() for (title, artist) in zip(titleMusics, artistsMusics)])
-        existing = (
-            supabase_db
-            .table("StatMusic")
-            .select("*")
-            .in_("track_key",
-                 [artist.lower() + "|" + title.lower() for (title, artist) in zip(titleMusics, artistsMusics)])
-            .execute()
-        )
-        missing_tracks = [
-            track for track in SuggestionMusics
-            if track["Artist"].lower() + "|" + track["Title"].lower() not in [music["track_key"] for music in
-                                                                              existing.data]
-        ]
+def enregistrerSuggestions(tracks):
+    """Remplace chaque titre de la radio par sa ligne StatMusic s'il est déjà en base
+    (même id, ou même titre et artiste sous un autre id), et ajoute les autres à StatMusic :
+    le lecteur retrouve chaque titre par son id (getMusicFromVideoID) quand il passe au suivant."""
+    if not tracks:
+        return []
+    try:
+        parId = {m["id_yt"]: m for m in supabase_db.table("StatMusic").select("*")
+                 .in_("id_yt", [t["id_yt"] for t in tracks]).execute().data}
+        parCle = {m["track_key"]: m for m in supabase_db.table("StatMusic").select("*")
+                  .in_("track_key", [trackKey(t) for t in tracks]).execute().data}
+    except Exception as ex:
+        # jouables quand même ; seul le titre ne s'affichera pas au passage dans le lecteur
+        logging.info(f"Lecture de StatMusic impossible : {ex!r}")
+        return tracks
 
-        logging.info(len(missing_tracks))
-        logging.info(existing.data)
-        return {"Result": existing.data}
-    except Exception as Ex:
-        logging.info(f"exception : {Ex}")
-        return "500 error"
+    resultat, nouveaux, ids = [], [], set()
+    for track in tracks:
+        ligne = parId.get(track["id_yt"]) or parCle.get(trackKey(track))
+        if ligne is None:
+            ligne = ligneStatMusic(track)
+            nouveaux.append(ligne)
+        if ligne["id_yt"] not in ids:  # deux versions d'un titre peuvent mener à la même ligne
+            ids.add(ligne["id_yt"])
+            resultat.append(ligne)
+
+    if nouveaux:
+        try:
+            supabase_db.table("StatMusic").upsert(nouveaux, ignore_duplicates=True).execute()
+            threading.Thread(target=majClips, args=(nouveaux,), daemon=True).start()
+        except Exception as ex:
+            logging.info(f"Enregistrement des suggestions impossible : {ex!r}")
+    return resultat
+
+
+def suggestionsDeezerEnBase(tracks):
+    """Titres de la radio Deezer déjà en base (seuls ceux-là ont un id YouTube), dans l'ordre
+    de la radio. Les autres sont cherchés en arrière-plan pour les prochaines fois."""
+    if not tracks:
+        return []
+    enBase = {m["track_key"]: m for m in supabase_db.table("StatMusic").select("*")
+              .in_("track_key", [trackKey(t) for t in tracks]).execute().data}
+    manquants = [t for t in tracks if trackKey(t) not in enBase]
+    if manquants:
+        threading.Thread(target=completerEnArrierePlan, args=([], manquants), daemon=True).start()
+    return [enBase[trackKey(t)] for t in tracks if trackKey(t) in enBase]
 
 
 @music_bp.route('/loadHistorique/')
@@ -92,9 +119,32 @@ def loadHistorique():
     return loadHistoriqueRoute(get_current_pseudo(), supabase_db)
 
 
-def listenMusic(id_yt, click, title, artist):
-    listenMusica(id_yt, click, title, artist, get_current_pseudo(), supabase_db)
-    return "OK"
+@music_bp.post('/ecoute')
+@login_required
+def ecoute():
+    """Une écoute : le lecteur l'envoie chaque fois qu'un titre démarre.
+    Corps : {"id": "<vidéo jouée : id_yt ou id_clip>", "clicked": true si l'utilisateur a cliqué dessus}.
+    StatMusic : noViews +1, et noClicked +1 si cliqué. UserMusic : une ligne de plus (historique)."""
+    data = request.get_json(silent=True) or {}
+    video = data.get("id")
+    if not isinstance(video, str) or not video:
+        return jsonify(msg="id requis"), 400
+    try:
+        id_yt = enregistrerEcoute(video, data.get("clicked") is True)
+    except Exception as ex:
+        logging.info(f"Écoute de {video} non enregistrée : {ex!r}")
+        return jsonify(msg="Écoute non enregistrée"), 503
+    if id_yt is None:
+        return jsonify(msg="Titre inconnu"), 404
+    return jsonify(id_yt=id_yt), 200
+
+
+def enregistrerEcoute(video, clique):
+    """Compte l'écoute (fonction SQL enregistrer_ecoute, sql/005_ecoutes.sql).
+    Renvoie l'id_yt de la chanson, ou None si la vidéo n'est pas dans StatMusic."""
+    reponse = supabase_db.rpc("enregistrer_ecoute",
+                              {"p_user": get_current_pseudo(), "p_video": video, "p_clique": clique}).execute()
+    return reponse.data
 
 
 def insertMusic2(id_yt, title, artist, album, img):
@@ -155,7 +205,7 @@ def insertMusic():
         # app.cur.execute(f"UPDATE public.\"StatMusic\" SET views = views + 1 WHERE id_yt='{id_yt}'")
         # app.conn.commit()
 
-    listenMusic(id_yt, payload["Clicked"], title, artist)
+    enregistrerEcoute(id_yt, bool(payload.get("Clicked")))
     return ""
 
 
@@ -316,8 +366,8 @@ def getMusic():
         .like("Artist", Artist)
         .execute()
     )
+    # l'écoute n'est pas comptée ici : le lecteur l'envoie à /ecoute quand le titre démarre
     if len(response.data) != 0:
-        listenMusic(response.data[0]["id_yt"], True, Title, Artist)
         return response.data[0]
 
     # Pas encore en base : on cherche l'id maintenant (~1 s) au lieu d'attendre le thread
@@ -338,7 +388,6 @@ def getMusic():
                                     "Album": chanson["album"] or "NA", "Image": chanson["img"]})
             supabase_db.table("StatMusic").upsert(music, ignore_duplicates=True).execute()
             threading.Thread(target=majClips, args=([music],)).start()
-        listenMusic(music["id_yt"], True, Title, Artist)
     except Exception as ex:
         # la musique reste jouable même si l'enregistrement a échoué
         logging.info(f"Enregistrement de « {Title} - {Artist} » impossible : {ex!r}")
