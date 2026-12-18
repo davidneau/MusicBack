@@ -72,6 +72,41 @@ def createPlaylist():
     return jsonify(response.data[0]), 201
 
 
+@playlist_bp.post('/renamePlaylist')
+@login_required
+def renamePlaylist():
+    """Renomme une playlist de l'utilisateur connecté (ses morceaux ne changent pas).
+    Corps : {"nomPlaylist": "<nom actuel>", "nouveauNom": "<nouveau nom>"}"""
+    data = request.get_json(silent=True) or {}
+    old_name = data.get("nomPlaylist")
+    new_name = (data.get("nouveauNom") or "").strip()
+    if not old_name or not new_name:
+        return jsonify(msg="nomPlaylist et nouveauNom requis"), 400
+
+    playlist = find_playlist(old_name)
+    if playlist is None:
+        return jsonify(msg="Playlist introuvable"), 404
+    if new_name == old_name:
+        return jsonify(playlist), 200
+    if find_playlist(new_name):
+        return jsonify(msg="Une playlist porte déjà ce nom"), 409
+
+    try:
+        response = (
+            supabase_db.table("Playlist")
+            .update({"Name": new_name})
+            .eq("id", playlist["id"])
+            .execute()
+        )
+    except APIError as ex:
+        if ex.code == "23505":  # contrainte unique ("User", "Name") : nom pris entre-temps par une autre requête
+            return jsonify(msg="Une playlist porte déjà ce nom"), 409
+        raise
+
+    logging.info(f"playlist '{old_name}' renommée en '{new_name}' pour {get_current_pseudo()}")
+    return jsonify(response.data[0]), 200
+
+
 @playlist_bp.post('/addSongToPlaylist')
 @login_required
 def addSongToPlaylist():
